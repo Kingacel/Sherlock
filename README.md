@@ -1,21 +1,15 @@
-# AI Investigative Assistant: backend
+# Similar Case Detection
 
-```bash
-cd backend
-pip install -r requirements-dev.txt
-export JWT_SECRET=$(openssl rand -hex 32) GEMINI_API_KEY=your-key
-python -m scripts.create_user ADMIN01 --admin
-uvicorn app.main:create_app --factory --reload   # docs at /docs
-pytest                                           # no API key needed
-```
+| Folder | Owner | Work |
+|---|---|---|
+| `data_processing/` | Member 1 | Cleaning and splits |
+| `retrieval/` | Member 2 | Candidate search |
+| `matching_model/` | Member 3 | Baseline, model, evaluation |
+| `app/` | Member 4 | API and UI |
 
-Environment variables are read from the shell; `.env.example` lists the main ones.
+Shared: `shared/`, `config/`, `data/`, `docs/`, `tests/`, `scripts/`.
 
-Flow: scan -> answer questions (`phase1-reply`) and/or confirm facts (`PATCH facts`) -> analyze.
+Test: `pip install pytest && python -m pytest`
 
-## Limits
-- Tests use a fake LLM, so real Gemini calls are untested by CI.
-- Scans and images have no text layer, so `quote_verified` is null: check those by hand.
-- Name and address removal relies on the model; only Indian mobile numbers are also scrubbed in code.
-- Historical cases live in `case_index_store/` (not a SQL table). Run one server process.
-- Use synthetic or public data with the cloud API. No login rate limiting or encryption at rest yet.
+Each folder is a Python package, for example `from retrieval.search import find`.
+See `docs/CONTRIBUTING.md`.
