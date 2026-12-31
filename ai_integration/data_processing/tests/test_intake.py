@@ -4,7 +4,7 @@ import pytest
 from conftest import TEXT, make_case
 from PIL import Image
 
-from data_processing.intake import to_pdf, verify
+from ai_integration.data_processing.intake import to_pdf, verify
 from schemas import Extraction
 
 

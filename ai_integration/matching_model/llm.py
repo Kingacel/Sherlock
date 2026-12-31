@@ -47,7 +47,7 @@ class GeminiLLM:
             )
             text = self.client.models.generate_content(model=model, contents=contents, config=config).text
         except Exception as exc:
-            raise LLMError("Model request failed") from exc
+            raise LLMError(f"Model request failed ({type(exc).__name__}: {str(exc)[:200]})") from exc
         if not text:
             raise LLMError("Model returned nothing")
         return text

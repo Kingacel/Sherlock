@@ -4,11 +4,11 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 
-from data_processing.intake import to_pdf, verify
-from matching_model.llm import LLMError
+from ai_integration.data_processing.intake import to_pdf, verify
+from ai_integration.matching_model.llm import LLMError
 from schemas import Analyze, Extraction, Reply
 
-from .database import Investigation
+from database import Investigation
 from .report import to_docx
 from .security import audit, current_user, get_db
 
@@ -29,12 +29,18 @@ def owned(case_id: str, db=Depends(get_db), user=Depends(current_user)):
     return case, db, user
 
 
+def questions_of(case: Investigation) -> list[dict]:
+    """Stored rows may be null or incomplete."""
+    return [{"qa_id": q["qa_id"], "question_text": q.get("question_text") or "", "answer_text": q.get("answer_text")}
+            for q in case.qa or [] if isinstance(q, dict) and "qa_id" in q]
+
+
 def view(case: Investigation) -> dict:
     return {
         "investigation_id": case.id,
         "status": case.status,
-        "extracted_json": case.extracted,
-        "questions": case.qa,
+        "extracted_json": Extraction.model_validate(case.extracted or {}).model_dump(),
+        "questions": questions_of(case),
         "report": case.report,
     }
 
@@ -102,8 +108,8 @@ def confirm_facts(body: Extraction, request: Request, found=Depends(owned)):
     case, db, user = found
     if body == Extraction():
         raise HTTPException(422, "No case facts supplied")
-    case.extracted = verify(body, case.raw_text).model_dump()
-    pending = any(q["answer_text"] is None for q in case.qa)
+    case.extracted = verify(body, case.raw_text or "").model_dump()
+    pending = any(q["answer_text"] is None for q in questions_of(case))
     case.status = "AWAITING_CLARIFICATION" if pending else "READY_FOR_ANALYSIS"
     case.report = None
     audit(db, user, "edit_facts", case.id)
@@ -117,15 +123,15 @@ def reply(body: Reply, request: Request, found=Depends(owned)):
     if case.status != "AWAITING_CLARIFICATION":
         raise HTTPException(409, "Case is not awaiting clarification")
     answers = {a.qa_id: a.answer_text for a in body.answers}
-    if set(answers) - {q["qa_id"] for q in case.qa}:
+    if set(answers) - {q["qa_id"] for q in questions_of(case)}:
         raise HTTPException(422, "Unknown qa_id")
-    case.qa = [{**q, "answer_text": answers.get(q["qa_id"], q["answer_text"])} for q in case.qa]
-    if all(q["answer_text"] for q in case.qa):
+    case.qa = [{**q, "answer_text": answers.get(q["qa_id"], q["answer_text"])} for q in questions_of(case)]
+    if all(q["answer_text"] for q in questions_of(case)):
         try:
             merged = request.app.state.llm.merge(case.extracted, case.qa)
         except LLMError as exc:
             raise HTTPException(502, f"Could not apply the answers, send them again: {exc}") from exc
-        case.extracted = verify(merged, case.raw_text).model_dump()
+        case.extracted = verify(merged, case.raw_text or "").model_dump()
         case.status = "READY_FOR_ANALYSIS"
     audit(db, user, "phase1_reply", case.id)
     db.commit()

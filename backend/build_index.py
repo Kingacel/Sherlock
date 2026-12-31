@@ -2,15 +2,15 @@
 import sys
 from pathlib import Path
 
-from app.config import Settings
-from data_processing.intake import to_pdf, verify
-from matching_model.llm import GeminiLLM
-from retrieval.matcher import HybridCaseIndex
+from backend.config import Settings
+from ai_integration.data_processing.intake import to_pdf, verify
+from ai_integration.service import AIService
+from ai_integration.retrieval.matcher import HybridCaseIndex
 from schemas import Resolution
 
 settings = Settings()
-llm = GeminiLLM(settings)
-index = HybridCaseIndex(settings.index_dir, llm.embed)
+llm = AIService(settings)
+index = HybridCaseIndex(settings.index_dir + ("_offline" if llm.uses_local_vectors else ""), llm.embed)
 for path in sorted(Path(sys.argv[1]).iterdir()):
     if path.suffix.lower() not in (".pdf", ".jpg", ".jpeg", ".png"):
         continue

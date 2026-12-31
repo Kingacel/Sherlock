@@ -2,7 +2,7 @@ import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
 
-from data_processing.intake import to_pdf, verify
+from ai_integration.data_processing.intake import to_pdf, verify
 from schemas import Resolution
 
 from .routes_cases import read_upload

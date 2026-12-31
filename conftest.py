@@ -3,10 +3,10 @@ import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
-from app.config import Settings
-from app.database import User
-from app.main import create_app
-from app.security import hash_password
+from backend.config import Settings
+from database import User
+from backend.main import create_app
+from backend.security import hash_password
 from schemas import Extraction
 
 TEXT = "The shutter lock was cut with a gas cutter."

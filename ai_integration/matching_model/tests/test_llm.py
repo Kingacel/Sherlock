@@ -1,6 +1,6 @@
 import pytest
 
-from matching_model.llm import LLMError, overlay, parse
+from ai_integration.matching_model.llm import LLMError, overlay, parse
 
 
 def test_bad_output_is_rejected():

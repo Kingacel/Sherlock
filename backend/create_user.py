@@ -2,9 +2,9 @@
 import getpass
 import sys
 
-from app.config import Settings
-from app.database import User, make_sessionmaker
-from app.security import hash_password
+from backend.config import Settings
+from database import User, make_sessionmaker
+from backend.security import hash_password
 
 with make_sessionmaker(Settings().database_url)() as db:
     db.add(User(

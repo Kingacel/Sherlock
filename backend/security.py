@@ -7,7 +7,7 @@ import jwt
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from .database import AuditLog, User, now
+from database import AuditLog, User, ensure_schema, now
 
 
 def hash_password(password: str, salt: bytes | None = None) -> str:
@@ -17,8 +17,11 @@ def hash_password(password: str, salt: bytes | None = None) -> str:
 
 
 def check_password(password: str, stored: str) -> bool:
-    salt = bytes.fromhex(stored.split("$")[0])
-    return hmac.compare_digest(hash_password(password, salt), stored)
+    try:
+        salt = bytes.fromhex(stored.split("$")[0])
+        return hmac.compare_digest(hash_password(password, salt), stored)
+    except (ValueError, AttributeError, TypeError):  # damaged or empty record
+        return False
 
 
 def make_token(user: User, secret: str) -> str:
@@ -26,7 +29,10 @@ def make_token(user: User, secret: str) -> str:
 
 
 def get_db(request: Request):
-    with request.app.state.sessions() as db:
+    sessions = request.app.state.sessions
+    if not sessions.ready:  # retry once the database is reachable
+        sessions.ready = ensure_schema(sessions.engine)
+    with sessions() as db:
         yield db
 
 

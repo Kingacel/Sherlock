@@ -1,6 +1,6 @@
 from conftest import FakeLLM, make_case
 
-from retrieval.matcher import HybridCaseIndex
+from ai_integration.retrieval.matcher import HybridCaseIndex
 
 
 def test_hybrid_search_ranks_and_persists(tmp_path):

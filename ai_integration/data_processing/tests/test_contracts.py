@@ -1,4 +1,4 @@
-from shared.schemas import Case, Match
+from schemas import Case, Match
 
 
 def test_contracts():

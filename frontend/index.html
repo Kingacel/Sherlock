@@ -1,0 +1,178 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sherlock</title>
+<style>
+:root{color-scheme:light dark;--bg:#eef1f4;--card:#fff;--ink:#182433;--soft:#5b6878;--line:#cbd3dc;--blue:#1d4f91;--on:#fff;--warn:#9a5b00}
+@media(prefers-color-scheme:dark){:root{--bg:#10161e;--card:#19222d;--ink:#e6ebf1;--soft:#9caabb;--line:#344253;--blue:#8cbcff;--on:#10161e;--warn:#f0b45a}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+main{max-width:880px;margin:auto;padding:16px}h1{font:700 28px Georgia,serif;margin:4px 0 12px}h2{font-size:18px;margin:0 0 10px}
+input,select,textarea,button{font:inherit;color:inherit}
+input,select,textarea{width:100%;padding:8px;background:var(--card);border:1px solid var(--line);border-radius:4px}
+textarea{resize:vertical}
+button{padding:8px 16px;border:1px solid var(--blue);border-radius:4px;background:var(--blue);color:var(--on);cursor:pointer}
+button.alt,nav button{background:none;color:var(--blue)}button:disabled{opacity:.5;cursor:default}
+nav{display:flex;border-bottom:2px solid var(--line);margin-bottom:16px}
+nav button{border:0;border-bottom:3px solid transparent;border-radius:0}nav button.on{border-bottom-color:var(--blue);font-weight:700}
+.panel,fieldset{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:14px;margin:0 0 14px;min-width:0}
+legend{font-weight:700;padding:0 6px}label{display:block;margin:0 0 8px;color:var(--soft);font-size:13px}label>*{color:var(--ink);font-size:15px;margin-top:2px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:0 12px}.wide{grid-column:1/-1}
+.item{border-top:1px solid var(--line);padding-top:10px;margin-top:6px}
+.drop{display:block;border:2px dashed var(--blue);border-radius:6px;padding:24px;text-align:center;background:var(--card);margin-bottom:14px;color:var(--ink);font-size:15px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 14px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}p{overflow-wrap:anywhere}
+#msg{position:sticky;top:0;color:var(--warn);background:var(--bg);margin:0;padding:4px 0;min-height:32px}
+#login{display:grid;gap:8px;max-width:320px}
+</style></head><body><main>
+<h1>Sherlock</h1>
+<p id="msg" role="status"></p>
+<form id="login" class="panel"><input id="badge" placeholder="Badge number" aria-label="Badge number" required><input id="pw" type="password" placeholder="Password" aria-label="Password" required><button>Log in</button></form>
+<div id="app" hidden>
+<div class="row"><button class="alt" id="logout">Log out</button></div>
+<p id="status"></p>
+<nav><button data-t="upload" class="on">Upload FIR</button><button data-t="match">Match cases</button><button data-t="team">Team</button></nav>
+
+<section id="upload">
+<label class="drop" id="drop">Choose or drop an FIR (PDF, JPG or PNG)<input type="file" id="file" accept=".pdf,.jpg,.jpeg,.png"></label>
+<p id="empty">The extracted data will appear here for you to check.</p>
+<div id="review" hidden>
+<p>Machine-extracted. Check every field against the original, then confirm.</p>
+<div id="fields"></div>
+<fieldset id="qbox"><legend>Missing information</legend><div id="qs"></div></fieldset>
+<details class="panel"><summary>Data schema (JSON)</summary><pre id="json"></pre></details>
+<div class="row"><button id="confirm">Confirm facts</button><button class="doc alt">Download Word report</button></div>
+</div></section>
+
+<section id="match" hidden>
+<div class="row"><button id="run">Find matching cases</button><button class="doc alt">Download Word report</button></div>
+<div id="results"></div>
+<div class="panel" id="admin" hidden><h2>Add solved cases (admin only)</h2><input type="file" id="old" multiple accept=".pdf,.jpg,.jpeg,.png" aria-label="Solved case files"></div>
+</section>
+
+<section id="team" hidden><div class="panel"><p>Member 1: file intake and quote checks</p><p>Member 2: case matching search</p><p>Member 3: extraction and comparison</p><p>Member 4: website, login, API and database</p></div></section>
+</div></main>
+<script>
+const $=s=>document.querySelector(s);
+let token="";try{token=sessionStorage.getItem("token")||""}catch{}
+let current=null,draft=null,dirty=false,busy=false;
+const OPTIONS={doc_type:["incoming_fir","historical_solved_case"],language:["en","ml","mixed"],event_type:["CRIME","TRANSFER","POLICE"],category:["physical","forensic","cctv","digital","witness","tip","circumstantial"],reliability:["High","Medium","Low"]};
+const label=k=>(k[0].toUpperCase()+k.slice(1)).replaceAll("_"," ");
+const el=(tag,props={},...kids)=>{const n=Object.assign(document.createElement(tag),props);n.append(...kids);return n};
+
+async function api(path,opt={},blob){
+  const r=await fetch("/api/v1/"+path,{...opt,headers:{...opt.headers,Authorization:"Bearer "+token}})
+    .catch(()=>{throw Error("Cannot reach the server. Check your connection and try again.")});
+  if(!r.ok){
+    if(r.status===401&&path!=="auth/login"){signOut()}
+    const e=await r.json().catch(()=>({}));
+    throw Error(typeof e.detail==="string"?e.detail:"Request failed ("+r.status+")")
+  }
+  return blob?r.blob():r.json()
+}
+const send=(body,method="POST")=>({method,headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+// One request at a time, so a slow reply cannot overwrite a newer document.
+const run=f=>async e=>{
+  e?.preventDefault();if(busy)return;
+  busy=true;document.querySelectorAll("button,input[type=file]").forEach(x=>x.disabled=true);$("#msg").textContent="Working…";
+  try{$("#msg").textContent=await f(e)||""}catch(x){$("#msg").textContent=x.message}
+  finally{busy=false;document.querySelectorAll("button,input[type=file]").forEach(x=>x.disabled=false)}
+};
+
+function changed(){dirty=true;$("#json").textContent=JSON.stringify(draft,null,2);$("#results").replaceChildren()}
+function field(obj,key){
+  const v=obj[key];
+  if(key==="quote_verified")return el("p",{textContent:"Quote check: "+(v===true?"found in document":v===false?"NOT found in document":"cannot check (no text layer)")});
+  if(Array.isArray(v)&&v.some(x=>x&&typeof x==="object"))
+    return el("div",{className:"wide"},el("strong",{textContent:label(key)}),...v.map(item=>el("div",{className:"item"},group(item))));
+  if(v&&typeof v==="object"&&!Array.isArray(v))return el("div",{className:"wide"},el("strong",{textContent:label(key)}),group(v));
+  let input;
+  if(OPTIONS[key]){input=el("select",{},...OPTIONS[key].map(o=>el("option",{value:o,textContent:o})));input.value=v}
+  else if(Array.isArray(v)){input=el("textarea",{rows:3,value:v.join("\n"),placeholder:"One per line"})}
+  else if(/summary|text|quote|event$/.test(key)&&key!=="event_type"){input=el("textarea",{rows:3,value:v??""})}
+  else input=el("input",{value:v??"",type:typeof v==="number"?"number":"text",placeholder:"Not found"});
+  input.oninput=()=>{
+    const t=input.value;
+    obj[key]=Array.isArray(v)?t.split("\n").map(s=>s.trim()).filter(Boolean):typeof v==="number"?Number(t):t===""&&!["event","item","source_quote","sanitized_matching_text"].includes(key)?null:t;
+    changed()
+  };
+  return el("label",{},label(key),input)
+}
+const group=obj=>el("div",{className:"grid"},...Object.keys(obj).map(k=>field(obj,k)));
+
+function show(c){
+  current=c;draft=structuredClone(c.extracted_json);dirty=false;
+  $("#empty").hidden=true;$("#review").hidden=false;$("#results").replaceChildren();
+  $("#fields").replaceChildren(...Object.entries(draft).filter(([,v])=>v&&(!Array.isArray(v)||v.length)).map(([k,v])=>
+    el("fieldset",{},el("legend",{textContent:label(k)}),Array.isArray(v)?el("div",{},...v.map(i=>el("div",{className:"item"},group(i)))):group(v))));
+  $("#json").textContent=JSON.stringify(draft,null,2);
+  const open=c.questions.filter(q=>!q.answer_text);
+  $("#qbox").hidden=!open.length;
+  $("#qs").replaceChildren(...open.map(q=>{const i=el("textarea",{rows:2});i.dataset.id=q.qa_id;return el("label",{},q.question_text,i)}))
+}
+
+function upload(file){return run(async()=>{
+  current=draft=null;$("#review").hidden=true;$("#empty").hidden=false;$("#results").replaceChildren();
+  const d=new FormData();d.append("file",file);
+  show(await api("cases/scan",{method:"POST",body:d}))
+})()}
+$("#file").onchange=e=>{const f=e.target.files[0];if(f)upload(f);e.target.value=""};
+// Stop the browser from opening a file dropped outside the box.
+window.ondragover=e=>e.preventDefault();
+window.ondrop=e=>{e.preventDefault();const f=e.dataTransfer.files[0];if(f&&$("#drop").contains(e.target))upload(f)};
+
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>document.querySelectorAll("nav button").forEach(x=>{x.classList.toggle("on",x===b);$("#"+x.dataset.t).hidden=x!==b}));
+function remember(t){token=t;try{t?sessionStorage.setItem("token",t):sessionStorage.removeItem("token")}catch{}}
+function signOut(){
+  remember("");current=draft=null;$("#app").hidden=true;$("#login").hidden=false;
+  $("#review").hidden=true;$("#empty").hidden=false;
+  ["#fields","#results","#qs"].forEach(s=>$(s).replaceChildren());$("#json").textContent=""
+}
+async function enter(){
+  const me=await api("auth/me");
+  $("#admin").hidden=me.role!=="admin";$("#login").hidden=true;$("#app").hidden=false;
+  try{
+    const h=await(await fetch("/health")).json();
+    $("#status").textContent=[h.database===false&&"Database is unavailable.",h.error,h.ai_mode==="off"?"AI is turned off.":h.ai_offline&&"Offline AI: basic keyword extraction only."].filter(Boolean).join(" ")
+  }catch{$("#status").textContent=""}
+}
+$("#login").onsubmit=run(async()=>{remember((await api("auth/login",send({badge_number:$("#badge").value,password:$("#pw").value}))).access_token);$("#pw").value="";await enter()});
+$("#logout").onclick=signOut;
+if(token)run(enter)();
+
+$("#confirm").onclick=run(async()=>{
+  const boxes=[...document.querySelectorAll("#qs textarea")];
+  if(boxes.some(b=>!b.value.trim()))throw Error("Answer every question first");
+  const base="cases/"+current.investigation_id;
+  let c=await api(base+"/facts",send(draft,"PATCH"));
+  if(boxes.length)c=await api(base+"/phase1-reply",send({answers:boxes.map(b=>({qa_id:+b.dataset.id,answer_text:b.value.trim()}))}));
+  show(c);return "Confirmed. Open the Match cases tab."
+});
+
+function matchCard(m,i){
+  const c=m.case,r=c.historical_resolution||{};
+  const list=(title,items)=>items?.length?[el("strong",{textContent:title}),el("ul",{},...items.map(x=>el("li",{textContent:x})))]:[];
+  return el("div",{className:"panel"},
+    el("h2",{textContent:`Match ${i+1}: ${c.classification.crime_category||c.classification.event_subtype||"Solved case"}`}),
+    el("p",{textContent:`Rank score ${m.rrf_score} · Text similarity ${m.cosine_similarity??"not available"}`}),
+    el("p",{textContent:c.retrieval_fields.sanitized_matching_text}),
+    el("p",{textContent:r.breakthrough_resolution?"Breakthrough: "+r.breakthrough_resolution:""}),
+    ...list("Investigation procedure",r.investigation_procedure),...list("Reasoning",r.forensic_logical_reasoning))
+}
+$("#run").onclick=run(async()=>{
+  if(!current)throw Error("Upload an FIR first");
+  if(dirty)throw Error("You changed the facts. Confirm them first.");
+  const r=(await api("cases/"+current.investigation_id+"/analyze",send({top_k:5}))).report;
+  $("#results").replaceChildren(
+    ...(r.matches.length?r.matches.map(matchCard):[el("p",{textContent:"No matching cases yet. An admin needs to add solved cases."})]),
+    el("div",{className:"panel"},el("h2",{textContent:"Written analysis"}),el("pre",{textContent:r.markdown})))
+});
+$("#old").onchange=run(async e=>{
+  const d=new FormData();[...e.target.files].forEach(f=>d.append("files",f));e.target.value="";
+  const r=await api("admin/historical/ingest",{method:"POST",body:d});
+  return `Added ${r.ingested}; total ${r.total}`+(r.skipped?"; skipped: "+r.skipped.map(s=>s.file+" ("+s.reason+")").join(", "):"")
+});
+document.querySelectorAll(".doc").forEach(b=>b.onclick=run(async()=>{
+  if(!current)throw Error("Upload an FIR first");
+  const url=URL.createObjectURL(await api("cases/"+current.investigation_id+"/report.docx",{},true));
+  el("a",{href:url,download:"report.docx"}).click()
+}));
+</script></body></html>
