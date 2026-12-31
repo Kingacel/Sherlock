@@ -24,3 +24,13 @@ Set the variables in `.env.example` in your shell first.
 - Changes to `schemas.py` or `.github/` need everyone's approval.
 - Open a pull request; CI must pass and one teammate reviews.
 - Never commit real case data or secrets.
+
+## Website
+
+    pip install -r requirements.txt
+    export GEMINI_API_KEY=your-key                      # Windows: set NAME=value
+    export JWT_SECRET=a-random-string-of-32-or-more-characters
+    python -m app.create_user BADGE --admin
+    uvicorn app.main:create_app --factory
+
+Open http://127.0.0.1:8000. Uploaded files go to Gemini; a copy is stored in `uploads/`.

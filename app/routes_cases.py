@@ -2,12 +2,14 @@ import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile
+from fastapi.responses import Response
 
 from data_processing.intake import to_pdf, verify
 from matching_model.llm import LLMError
 from schemas import Analyze, Extraction, Reply
 
 from .database import Investigation
+from .report import to_docx
 from .security import audit, current_user, get_db
 
 router = APIRouter(prefix="/api/v1/cases")
@@ -83,6 +85,16 @@ def get_case(found=Depends(owned)):
     audit(db, user, "view", case.id)
     db.commit()
     return view(case)
+
+
+@router.get("/{case_id}/report.docx")
+def report_docx(found=Depends(owned)):
+    case, db, user = found
+    audit(db, user, "download", case.id)
+    db.commit()
+    data = {"facts": case.extracted, "analysis": case.report}
+    kind = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    return Response(to_docx(data), media_type=kind)
 
 
 @router.patch("/{case_id}/facts")

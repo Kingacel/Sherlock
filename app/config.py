@@ -16,4 +16,4 @@ class Settings:
     reason_model: str = env("REASON_MODEL", "gemini-4-carbon")
     embed_model: str = env("EMBED_MODEL", "gemini-embedding-2")
     cors_origins: str = env("CORS_ORIGINS", "http://localhost:5173")
-    max_upload_bytes: int = 10 * 1024 * 1024
+    max_upload_bytes: int = 20 * 1024 * 1024

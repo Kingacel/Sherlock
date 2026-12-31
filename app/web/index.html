@@ -1,0 +1,41 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Sherlock</title>
+<style>:root{color-scheme:light dark}body{font:15px system-ui;max-width:860px;margin:auto;padding:16px}nav button.on{font-weight:700;border-bottom:3px solid #47f}
+input,button,textarea{font:inherit;padding:8px;margin:4px 0}textarea{width:100%;box-sizing:border-box}pre,td{white-space:pre-wrap;overflow-wrap:anywhere}td,th{border:1px solid #8886;padding:6px;text-align:left}table{border-collapse:collapse;width:100%}</style>
+<h1>Sherlock</h1>
+<div id="login"><input id="badge" placeholder="Badge number"> <input id="pw" type="password" placeholder="Password"> <button id="go">Log in</button></div>
+<nav><button data-t="upload" class="on">Upload</button> <button data-t="match">Matching</button> <button data-t="team">Team</button></nav>
+<p id="msg" role="status"></p>
+<section id="upload"><input type="file" id="file" accept=".pdf,.jpg,.jpeg,.png">
+<div id="review" hidden><h3>Check the extracted facts</h3><textarea id="facts" rows="16"></textarea><div id="qs"></div><button id="confirm">Confirm facts</button> <button class="doc">Download Word report</button></div></section>
+<section id="match" hidden><button id="run">Find matching cases</button> <button class="doc">Download Word report</button>
+<table id="tbl"></table><pre id="report"></pre>
+<h3>Add solved cases (admin)</h3><input type="file" id="old" multiple accept=".pdf,.jpg,.jpeg,.png"></section>
+<section id="team" hidden><table><tr><th>Member 1</th><td>data_processing: file intake, quote checks</td></tr><tr><th>Member 2</th><td>retrieval: case matching search</td></tr><tr><th>Member 3</th><td>matching_model: extraction and comparison</td></tr><tr><th>Member 4</th><td>app: website, login, API, database</td></tr></table></section>
+<script>
+const $=s=>document.querySelector(s);let token="",current=null;
+async function api(path,opt={},blob){$("#msg").textContent="Working…";
+ const r=await fetch("/api/v1/"+path,{...opt,headers:{...opt.headers,Authorization:"Bearer "+token}});
+ if(!r.ok){const e=await r.json().catch(()=>({}));throw Error(typeof e.detail=="string"?e.detail:"Request failed ("+r.status+")")}
+ $("#msg").textContent="";return blob?r.blob():r.json()}
+const send=(body,method="POST")=>({method,headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+const run=f=>async e=>{try{await f(e)}catch(x){$("#msg").textContent=x.message}};
+function show(c){current=c;$("#review").hidden=false;$("#facts").value=JSON.stringify(c.extracted_json,null,2);$("#tbl").textContent=$("#report").textContent="";
+ $("#qs").replaceChildren(...c.questions.filter(q=>!q.answer_text).map(q=>{const l=document.createElement("label"),i=document.createElement("textarea");i.dataset.id=q.qa_id;l.append(q.question_text,i);return l}))}
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>document.querySelectorAll("nav button").forEach(x=>{x.classList.toggle("on",x==b);$("#"+x.dataset.t).hidden=x!=b}));
+$("#go").onclick=run(async()=>{token=(await api("auth/login",send({badge_number:$("#badge").value,password:$("#pw").value}))).access_token;$("#login").hidden=true});
+$("#file").onchange=run(async e=>{if(!e.target.files[0])return;current=null;$("#review").hidden=true;$("#tbl").textContent=$("#report").textContent="";
+ const d=new FormData();d.append("file",e.target.files[0]);e.target.value="";show(await api("cases/scan",{method:"POST",body:d}))});
+$("#confirm").onclick=run(async()=>{const boxes=[...document.querySelectorAll("#qs textarea")];if(boxes.some(b=>!b.value.trim()))throw Error("Answer every question first");
+ const base="cases/"+current.investigation_id;let c=await api(base+"/facts",send(JSON.parse($("#facts").value),"PATCH"));
+ if(boxes.length)c=await api(base+"/phase1-reply",send({answers:boxes.map(b=>({qa_id:+b.dataset.id,answer_text:b.value}))}));
+ show(c);$("#msg").textContent="Confirmed. Open the Matching tab."});
+$("#run").onclick=run(async()=>{if(!current)throw Error("Upload a document first");
+ const r=(await api("cases/"+current.investigation_id+"/analyze",send({top_k:5}))).report;
+ const rows=[["Case","Score","Similarity","Summary"],...r.matches.map((m,i)=>[i+1,m.rrf_score,m.cosine_similarity??"—",m.case.retrieval_fields.sanitized_matching_text])];
+ $("#tbl").replaceChildren(...rows.map(x=>{const tr=document.createElement("tr");x.forEach(v=>tr.insertCell().textContent=v);return tr}));
+ $("#report").textContent=r.matches.length?r.markdown:"No matching cases yet. An admin needs to add solved cases.\n\n"+r.markdown});
+$("#old").onchange=run(async e=>{const d=new FormData();[...e.target.files].forEach(f=>d.append("files",f));e.target.value="";
+ const r=await api("admin/historical/ingest",{method:"POST",body:d});$("#msg").textContent=`Added ${r.ingested}; total ${r.total}`+(r.skipped?"; skipped: "+r.skipped.map(s=>s.file+" ("+s.reason+")").join(", "):"")});
+document.querySelectorAll(".doc").forEach(b=>b.onclick=run(async()=>{if(!current)throw Error("Upload a document first");
+ const a=document.createElement("a");a.href=URL.createObjectURL(await api("cases/"+current.investigation_id+"/report.docx",{},true));a.download="report.docx";a.click()}));
+</script>
